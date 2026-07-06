@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>單字保衛戰</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            touch-action: none; /* 防止手機瀏覽器滑動重新整理 */
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white h-screen w-screen overflow-hidden select-none relative">
+
+    <!-- 遊戲畫布 -->
+    <canvas id="gameCanvas" class="block w-full h-full absolute inset-0"></canvas>
+
+    <!-- 遊戲進行中的 UI -->
+    <div id="in-game-ui" class="absolute inset-0 pointer-events-none hidden flex-col justify-between p-4 z-40">
+        <!-- 頂部資訊 -->
+        <div class="flex justify-between items-start text-xl font-bold drop-shadow-md w-full max-w-4xl mx-auto">
+            <div class="bg-gray-800/70 p-3 rounded-xl border border-gray-600 backdrop-blur-sm">
+                分數: <span id="current-score" class="text-yellow-400 text-3xl ml-2">0</span>
+            </div>
+            <div class="flex flex-col items-end gap-2">
+                <div class="bg-gray-800/70 p-2 rounded-xl border border-gray-600 backdrop-blur-sm text-center">
+                    時間<br><span id="time-left" class="text-red-400 text-2xl">60</span>
+                </div>
+                <div class="text-sm text-gray-400 text-right bg-gray-800/70 px-2 py-1 rounded-lg backdrop-blur-sm">
+                    最高分: <span id="mobile-top-score" class="text-lg text-gray-200">0</span>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 虛擬鍵盤 (手機版) -->
+        <div id="virtual-keyboard" class="w-full max-w-2xl mx-auto bg-gray-800/80 p-2 md:p-4 rounded-t-2xl backdrop-blur-md pointer-events-auto shadow-2xl mb-2 sm:mb-4">
+            <!-- 鍵盤將由 JS 生成 -->
+        </div>
+    </div>
+
+    <!-- UI 覆蓋層 (選單與結算) -->
+    <div id="ui-overlay" class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center p-4 backdrop-blur-sm z-50 overflow-y-auto">
+
+        <!-- 1. 開始畫面 -->
+        <div id="start-content" class="flex flex-col items-center w-full max-w-md my-auto py-8">
+            <h1 class="text-5xl md:text-6xl font-black mb-2 text-blue-400 drop-shadow-[0_0_15px_rgba(59,130,246,0.5)] text-center tracking-wider">單字保衛戰</h1>
+            <p class="text-gray-400 mb-8 text-center text-sm">輸入掉落的單字，保衛你的防線！</p>
+            
+            <button id="start-btn" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 px-8 rounded-2xl text-2xl mb-8 shadow-[0_4px_0_rgb(37,99,235)] active:translate-y-1 active:shadow-none transition-all">
+                ▶ 開始遊戲
+            </button>
+
+            <!-- 排行榜區塊 -->
+            <div class="bg-gray-800 rounded-2xl w-full p-4 border border-gray-700 shadow-xl">
+                <h2 class="text-xl font-bold mb-4 text-center text-gray-300 border-b border-gray-600 pb-2">🏆 排行榜</h2>
+                <ul id="leaderboard-list" class="flex flex-col gap-2 max-h-48 overflow-y-auto pr-2 custom-scrollbar">
+                    <!-- 排行榜內容由 JS 生成 -->
+                </ul>
+            </div>
+        </div>
+
+        <!-- 2. 遊戲結束畫面 (你的更新區塊) -->
+        <div id="game-over-content" class="hidden flex-col items-center justify-center w-full max-w-md my-auto py-8">
+            <h1 class="text-5xl font-bold mb-2 text-red-400 drop-shadow-lg text-center">時間到！</h1>
+            
+            <div class="bg-gray-800 p-8 rounded-3xl border border-gray-700 w-full text-center shadow-2xl mb-8 transform transition-all">
+                <p class="text-gray-400 text-lg mb-2">本次得分</p>
+                <div id="final-score" class="text-6xl font-black text-yellow-400 mb-4 drop-shadow-[0_0_15px_rgba(250,204,21,0.3)]">0</div>
+                <div id="new-record-msg" class="text-green-400 font-bold animate-pulse hidden mb-4 text-lg">
+                    🎉 破紀錄啦！
+                </div>
+                
+                <!-- 新增：輸入名字區塊 -->
+                <div id="name-input-section" class="w-full mt-4 hidden flex flex-col gap-3">
+                    <input type="text" id="player-name" placeholder="輸入你的大名..." class="w-full p-3 rounded-xl bg-gray-900 text-white border border-gray-600 focus:border-blue-500 focus:outline-none text-center text-lg placeholder-gray-500 transition-colors" maxlength="10" autocomplete="off">
+                    <button id="save-score-btn" class="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-3 px-8 rounded-xl text-lg shadow-[0_4px_0_rgb(22,163,74)] active:translate-y-1 active:shadow-none transition-all">
+                        💾 儲存紀錄
+                    </button>
+                    <p id="save-msg" class="text-green-400 text-sm font-bold mt-1 hidden">✅ 紀錄已成功儲存！</p>
+                </div>
+            </div>
+
+            <div class="flex flex-col gap-4 w-full">
+                <button id="restart-btn" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 px-8 rounded-xl text-xl shadow-[0_4px_0_rgb(37,99,235)] active:translate-y-1 active:shadow-none transition-all">再玩一次</button>
+                <button id="leave-btn" class="w-full bg-gray-600 hover:bg-gray-500 text-white font-bold py-4 px-8 rounded-xl text-xl shadow-[0_4px_0_rgb(75,85,99)] active:translate-y-1 active:shadow-none transition-all">回主畫面</button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // DOM 元素
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('ui-overlay');
+        const startContent = document.getElementById('start-content');
+        const gameOverContent = document.getElementById('game-over-content');
+        const inGameUi = document.getElementById('in-game-ui');
+        const currentScoreEl = document.getElementById('current-score');
+        const timeLeftEl = document.getElementById('time-left');
+        
+        const finalScoreDiv = document.getElementById('final-score');
+        const newRecordMsg = document.getElementById('new-record-msg');
+        const leaderboardList = document.getElementById('leaderboard-list');
+        const mobileTopScore = document.getElementById('mobile-top-score');
+
+        // 新增的 DOM 元素：名字輸入區
+        const nameInputSection = document.getElementById('name-input-section');
+        const playerNameInput = document.getElementById('player-name');
+        const saveScoreBtn = document.getElementById('save-score-btn');
+        const saveMsg = document.getElementById('save-msg');
+
+        const startBtn = document.getElementById('start-btn');
+        const restartBtn = document.getElementById('restart-btn');
+        const leaveBtn = document.getElementById('leave-btn');
+        const virtualKeyboard = document.getElementById('virtual-keyboard');
+
+        // 遊戲狀態與變數
+        let score = 0;
+        let gameState = 'START'; // START, PLAYING, GAMEOVER
+        let animationFrameId;
+        let timerInterval;
+        let timeLeft = 60; // 遊戲時間 60 秒
+        let words = [];
+        let activeWordIndex = -1; // 記錄目前正在打的單字索引
+        let spawnTimer = 0;
+        let difficultyMultiplier = 1;
+
+        // 基礎單字庫
+        const wordDictionary = [
+            "APPLE", "BANANA", "CHERRY", "DOG", "ELEPHANT", "FISH", "GRAPE", "HOUSE", "ICE", "JUICE",
+            "KITE", "LION", "MOUSE", "NIGHT", "OWL", "PIG", "QUEEN", "RABBIT", "SNAKE", "TIGER",
+            "UMBRELLA", "VOICE", "WATER", "XYLOPHONE", "YACHT", "ZEBRA", "HELLO", "WORLD", "HAPPY",
+            "SAD", "RUN", "WALK", "JUMP", "FLY", "CODE", "HTML", "JAVA", "PYTHON", "REACT", "TAILWIND"
+        ];
+
+        // --- 初始化畫布 ---
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // --- 虛擬鍵盤建置 ---
+        const keysLayout = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+        virtualKeyboard.innerHTML = keysLayout.map(row => 
+            `<div class="flex justify-center gap-1 sm:gap-2 mb-1 sm:mb-2">
+                ${row.split('').map(key => `
+                    <button class="vk-btn bg-gray-700 hover:bg-gray-600 text-white rounded-lg px-2 py-4 sm:px-4 sm:py-5 flex-1 max-w-[35px] sm:max-w-[50px] font-bold text-sm sm:text-lg shadow-md border-b-4 border-gray-900 active:border-b-0 active:translate-y-1 transition-all" data-key="${key}">
+                        ${key}
+                    </button>
+                `).join('')}
+            </div>`
+        ).join('');
+
+        // 綁定虛擬鍵盤事件 (支援觸控與滑鼠)
+        virtualKeyboard.querySelectorAll('.vk-btn').forEach(btn => {
+            const pressEvent = (e) => {
+                e.preventDefault(); // 防止失去焦點或觸發其他預設行為
+                if(gameState === 'PLAYING') handleKeyPress(e.target.dataset.key);
+                
+                // 視覺回饋
+                btn.classList.add('bg-blue-500', 'border-b-0', 'translate-y-1');
+                setTimeout(() => {
+                    btn.classList.remove('bg-blue-500', 'border-b-0', 'translate-y-1');
+                }, 100);
+            };
+            btn.addEventListener('touchstart', pressEvent, {passive: false});
+            btn.addEventListener('mousedown', pressEvent);
+        });
+
+        // --- 排行榜邏輯 (LocalStorage) ---
+        function getLeaderboard() {
+            const records = localStorage.getItem('wordDefenderLeaderboard');
+            return records ? JSON.parse(records) : [];
+        }
+
+        // 獨立檢查是否破紀錄的函式
+        function checkIsNewRecord(newScore) {
+            const records = getLeaderboard();
+            return newScore > 0 && (records.length === 0 || newScore > records[0].score);
+        }
+
+        function saveScore(name, newScore) {
+            let records = getLeaderboard();
+            
+            // 記錄當前時間
+            const now = new Date();
+            const dateStr = `${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`;
+            
+            // 加入新紀錄並排序 (保留前 10 名)
+            if (newScore > 0) {
+                records.push({ name: name, score: newScore, date: dateStr });
+                records.sort((a, b) => b.score - a.score);
+                records = records.slice(0, 10); // 只保留前 10
+                localStorage.setItem('wordDefenderLeaderboard', JSON.stringify(records));
+            }
+            renderLeaderboard();
+        }
+
+        function renderLeaderboard() {
+            const records = getLeaderboard();
+            leaderboardList.innerHTML = '';
+            
+            if (records.length === 0) {
+                leaderboardList.innerHTML = '<li class="text-gray-500 text-center py-4 text-sm">尚無紀錄，快來挑戰！</li>';
+                mobileTopScore.textContent = '0';
+                return;
+            }
+
+            mobileTopScore.textContent = records[0].score;
+
+            records.forEach((record, index) => {
+                const li = document.createElement('li');
+                let medal = '';
+                if (index === 0) medal = '🥇';
+                else if (index === 1) medal = '🥈';
+                else if (index === 2) medal = '🥉';
+                else medal = `<span class="w-6 inline-block text-center text-gray-500 text-base">${index + 1}.</span>`;
+
+                // 處理舊版沒有存到名字的紀錄
+                const playerName = record.name || '無名英雄';
+
+                li.className = `flex justify-between items-center p-3 rounded-xl bg-gray-900/50 border border-gray-700/50 ${index === 0 ? 'bg-gradient-to-r from-yellow-900/40 to-gray-800 border-yellow-700/50' : ''}`;
+                li.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <span class="text-xl">${medal}</span>
+                        <div class="flex flex-col text-left">
+                            <span class="font-bold text-sm ${index === 0 ? 'text-yellow-400' : 'text-gray-200'}">${playerName}</span>
+                            <span class="text-[10px] text-gray-400">${record.date}</span>
+                        </div>
+                    </div>
+                    <span class="font-bold text-lg ${index === 0 ? 'text-yellow-400' : 'text-white'}">${record.score}</span>
+                `;
+                leaderboardList.appendChild(li);
+            });
+        }
+
+        // --- 遊戲核心邏輯 ---
+
+        class FallingWord {
+            constructor() {
+                this.text = wordDictionary[Math.floor(Math.random() * wordDictionary.length)];
+                this.typed = "";
+                // 確保文字不會超出螢幕兩側
+                ctx.font = "24px 'Noto Sans TC'";
+                const textWidth = ctx.measureText(this.text).width;
+                const minX = textWidth / 2 + 10;
+                const maxX = canvas.width - textWidth / 2 - 10;
+                this.x = Math.max(minX, Math.random() * maxX);
+                this.y = -30;
+                // 隨著時間增加難度 (速度變快)
+                this.speed = (0.5 + Math.random() * 1.5) * difficultyMultiplier; 
+                this.color = `hsl(${Math.random() * 360}, 70%, 70%)`;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.font = "bold 24px 'Noto Sans TC'";
+                ctx.textAlign = "center";
+                
+                // 繪製未輸入的部分
+                ctx.fillStyle = this.color;
+                ctx.fillText(this.text, this.x, this.y);
+
+                // 如果有輸入正確，繪製高亮的已輸入部分
+                if (this.typed.length > 0) {
+                    ctx.fillStyle = "#FACC15"; // Tailwind yellow-400
+                    const typedWidth = ctx.measureText(this.typed).width;
+                    const fullWidth = ctx.measureText(this.text).width;
+                    // 覆蓋在原本文字上的精確位置計算
+                    ctx.textAlign = "left";
+                    ctx.fillText(this.typed, this.x - fullWidth/2, this.y);
+                }
+                ctx.restore();
+            }
+
+            update() {
+                this.y += this.speed;
+            }
+        }
+
+        function initGame() {
+            // 重置參數
+            score = 0;
+            timeLeft = 60;
+            words = [];
+            activeWordIndex = -1;
+            spawnTimer = 0;
+            difficultyMultiplier = 1;
+            gameState = 'PLAYING';
+            
+            currentScoreEl.textContent = score;
+            timeLeftEl.textContent = timeLeft;
+            
+            // UI 切換
+            overlay.classList.add('hidden');
+            startContent.classList.add('hidden');
+            gameOverContent.classList.add('hidden');
+            inGameUi.classList.remove('hidden');
+
+            // 啟動迴圈與計時器
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                timeLeftEl.textContent = timeLeft;
+                difficultyMultiplier += 0.05; // 每秒逐漸變難
+                
+                if (timeLeft <= 0) {
+                    endGame();
+                }
+            }, 1000);
+
+            resizeCanvas(); // 確保畫布大小正確
+            gameLoop();
+        }
+
+        function gameLoop() {
+            if (gameState !== 'PLAYING') return;
+
+            // 清空畫布
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            // 繪製背景網格(裝飾用)
+            drawBackground();
+
+            // 生成新單字
+            spawnTimer++;
+            // 根據難度決定生成頻率
+            const spawnRate = Math.max(40, 100 - (difficultyMultiplier * 10)); 
+            if (spawnTimer > spawnRate) {
+                words.push(new FallingWord());
+                spawnTimer = 0;
+            }
+
+            // 更新與繪製單字
+            for (let i = words.length - 1; i >= 0; i--) {
+                let w = words[i];
+                w.update();
+                w.draw();
+
+                // 檢查是否落地 (扣分機制，這裡設定不扣分只移除，避免挫折感太重)
+                if (w.y > canvas.height + 30) {
+                    words.splice(i, 1);
+                    // 如果落地的剛好是正在打的字，釋放鎖定
+                    if (i === activeWordIndex) {
+                        activeWordIndex = -1;
+                    } else if (activeWordIndex > i) {
+                        // 陣列移除元素後，如果鎖定的索引在被移除元素的後方，需要往前移
+                        activeWordIndex--; 
+                    }
+                }
+            }
+
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        function drawBackground() {
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.03)";
+            ctx.lineWidth = 1;
+            for(let i=0; i<canvas.width; i+=50) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, canvas.height); ctx.stroke();
+            }
+            for(let j=0; j<canvas.height; j+=50) {
+                ctx.beginPath(); ctx.moveTo(0, j); ctx.lineTo(canvas.width, j); ctx.stroke();
+            }
+        }
+
+        // 處理鍵盤輸入邏輯
+        function handleKeyPress(key) {
+            key = key.toUpperCase();
+            
+            // 如果沒有鎖定任何單字，尋找第一個開頭字母相符的單字 (優先找最下面的)
+            if (activeWordIndex === -1) {
+                let targetIndex = -1;
+                let maxY = -100;
+                
+                for (let i = 0; i < words.length; i++) {
+                    if (words[i].text.startsWith(key) && words[i].y > maxY) {
+                        targetIndex = i;
+                        maxY = words[i].y;
+                    }
+                }
+
+                if (targetIndex !== -1) {
+                    activeWordIndex = targetIndex;
+                    words[activeWordIndex].typed = key;
+                    checkWordComplete();
+                }
+            } 
+            // 如果已經鎖定了一個單字
+            else {
+                let w = words[activeWordIndex];
+                const nextChar = w.text[w.typed.length];
+                
+                if (key === nextChar) {
+                    w.typed += key;
+                    checkWordComplete();
+                } else {
+                    // 打錯字，可以選擇加入音效或視覺震動，這裡為了順暢不做中斷
+                }
+            }
+        }
+
+        function checkWordComplete() {
+            if (activeWordIndex === -1) return;
+            
+            let w = words[activeWordIndex];
+            if (w.typed === w.text) {
+                // 成功打完一個單字
+                score += w.text.length * 10;
+                currentScoreEl.textContent = score;
+                
+                // 畫面特效 (可以擴充爆破特效，這裡先以移除為主)
+                words.splice(activeWordIndex, 1);
+                activeWordIndex = -1;
+            }
+        }
+
+        function endGame() {
+            gameState = 'GAMEOVER';
+            if (animationFrameId) cancelAnimationFrame(animationFrameId);
+            if (timerInterval) clearInterval(timerInterval);
+
+            // 清空畫布
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            inGameUi.classList.add('hidden');
+
+            finalScoreDiv.textContent = score;
+            
+            // 檢查是否破紀錄
+            if (checkIsNewRecord(score)) {
+                newRecordMsg.classList.remove('hidden');
+            } else {
+                newRecordMsg.classList.add('hidden');
+            }
+
+            // 如果有得分，顯示輸入名字區塊，反之隱藏
+            if (score > 0) {
+                nameInputSection.classList.remove('hidden');
+                saveScoreBtn.classList.remove('hidden');
+                saveMsg.classList.add('hidden');
+                playerNameInput.value = '';
+                playerNameInput.disabled = false;
+                
+                // 自動對焦輸入框
+                setTimeout(() => playerNameInput.focus(), 100);
+            } else {
+                nameInputSection.classList.add('hidden');
+            }
+
+            overlay.classList.remove('hidden');
+            gameOverContent.classList.remove('hidden');
+        }
+
+        function resetToStartScreen() {
+            gameState = 'START';
+            renderLeaderboard();
+            gameOverContent.classList.add('hidden');
+            startContent.classList.remove('hidden');
+        }
+
+        // --- 事件綁定 ---
+        
+        // 實體鍵盤事件
+        window.addEventListener('keydown', (e) => {
+            // 阻擋：如果玩家正在輸入名字，不要觸發遊戲邏輯，而是處理 Enter 鍵儲存
+            if (document.activeElement === playerNameInput) {
+                if (e.key === 'Enter' && !saveScoreBtn.classList.contains('hidden')) {
+                    saveScoreBtn.click();
+                }
+                return;
+            }
+
+            // 遊戲中擷取字母
+            if (gameState === 'PLAYING' && /^[a-zA-Z]$/.test(e.key)) {
+                handleKeyPress(e.key);
+            }
+        });
+
+        startBtn.addEventListener('click', initGame);
+        restartBtn.addEventListener('click', initGame);
+        leaveBtn.addEventListener('click', resetToStartScreen);
+
+        // 儲存紀錄按鈕事件
+        saveScoreBtn.addEventListener('click', () => {
+            const name = playerNameInput.value.trim() || '無名英雄';
+            saveScore(name, score);
+            
+            // 儲存後更新 UI 狀態
+            saveScoreBtn.classList.add('hidden');
+            saveMsg.classList.remove('hidden');
+            playerNameInput.disabled = true;
+        });
+
+        // 初始化
+        window.onload = () => {
+            renderLeaderboard();
+        };
+
+    </script>
+</body>
+</html>
